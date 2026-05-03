@@ -1,0 +1,461 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  PROPERTY_OWNER
+  CUSTOMER
+}
+
+enum PropertyStatus {
+  AVAILABLE
+  RENTED
+  PENDING
+  HIDDEN
+}
+
+enum PropertyType {
+  APARTMENT
+  HOUSE
+  CONDO
+  TOWNHOUSE
+  STUDIO
+  VILLA
+  PENTHOUSE
+  DUPLEX
+  COMMERCIAL
+  LAND
+}
+
+enum SubscriptionPlanType {
+  FREE_TRIAL
+  MONTHLY
+  YEARLY
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  EXPIRED
+  CANCELLED
+  PENDING
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentProvider {
+  PAYSTACK
+  STRIPE
+}
+
+enum NotificationType {
+  NEW_MESSAGE
+  NEW_INQUIRY
+  PROPERTY_APPROVED
+  PROPERTY_REJECTED
+  SUBSCRIPTION_EXPIRING
+  SUBSCRIPTION_EXPIRED
+  ACCOUNT_SUSPENDED
+  SYSTEM
+}
+
+enum AuditAction {
+  USER_CREATED
+  USER_UPDATED
+  USER_SUSPENDED
+  USER_ACTIVATED
+  PROPERTY_CREATED
+  PROPERTY_UPDATED
+  PROPERTY_DELETED
+  PROPERTY_APPROVED
+  PROPERTY_REJECTED
+  SUBSCRIPTION_CREATED
+  SUBSCRIPTION_CANCELLED
+  PAYMENT_RECEIVED
+  REPORT_CREATED
+  REPORT_RESOLVED
+  ADMIN_LOGIN
+}
+
+enum ReportStatus {
+  PENDING
+  REVIEWED
+  RESOLVED
+  DISMISSED
+}
+
+enum MessageStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+// ─── User ───────────────────────────────────────────────
+
+model User {
+  id              String   @id @default(uuid())
+  email           String   @unique
+  passwordHash    String
+  role            UserRole @default(CUSTOMER)
+  isActive        Boolean  @default(true)
+  isEmailVerified Boolean  @default(false)
+  refreshToken    String?
+  lastLoginAt     DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  profile           Profile?
+  properties        Property[]
+  favorites         Favorite[]
+  inquiriesSent     Inquiry[]          @relation("InquirySender")
+  reviewsWritten    Review[]
+  notifications     Notification[]
+  subscriptions     Subscription[]
+  payments          Payment[]
+  auditLogs         AuditLog[]
+  reportsFiled      ReportedListing[]  @relation("Reporter")
+  reportsResolved   ReportedListing[]  @relation("Resolver")
+  messagesSent      Message[]
+  conversationsAsOne ConversationParticipant[] @relation("ParticipantOne")
+  conversationsAsTwo ConversationParticipant[] @relation("ParticipantTwo")
+
+  @@index([email])
+  @@index([role])
+  @@map("users")
+}
+
+// ─── Profile ────────────────────────────────────────────
+
+model Profile {
+  id            String  @id @default(uuid())
+  userId        String  @unique
+  firstName     String
+  lastName      String
+  phone         String?
+  avatarUrl     String?
+  bio           String?
+  address       String?
+  city          String?
+  state         String?
+  country       String?
+  companyName   String?
+  licenseNumber String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+// ─── Property ───────────────────────────────────────────
+
+model Property {
+  id            String         @id @default(uuid())
+  ownerId       String
+  title         String
+  slug          String         @unique
+  description   String
+  propertyType  PropertyType
+  status        PropertyStatus @default(AVAILABLE)
+  price         Float
+  currency      String         @default("USD")
+  address       String
+  city          String
+  state         String
+  country       String
+  zipCode       String?
+  latitude      Float?
+  longitude     Float?
+  bedrooms      Int            @default(0)
+  bathrooms     Int            @default(0)
+  size          Float
+  sizeUnit      String         @default("sqft")
+  yearBuilt     Int?
+  isFurnished   Boolean        @default(false)
+  isPetFriendly Boolean        @default(false)
+  isVerified    Boolean        @default(false)
+  viewCount     Int            @default(0)
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  owner         User              @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  images        PropertyImage[]
+  amenities     PropertyAmenity[]
+  favorites     Favorite[]
+  inquiries     Inquiry[]
+  reviews       Review[]
+  reports       ReportedListing[]
+  conversations ConversationParticipant[]
+
+  @@index([ownerId])
+  @@index([status])
+  @@index([propertyType])
+  @@index([city])
+  @@index([price])
+  @@index([latitude, longitude])
+  @@map("properties")
+}
+
+// ─── PropertyImage ──────────────────────────────────────
+
+model PropertyImage {
+  id         String   @id @default(uuid())
+  propertyId String
+  url        String
+  altText    String?
+  isPrimary  Boolean  @default(false)
+  order      Int      @default(0)
+  createdAt  DateTime @default(now())
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@map("property_images")
+}
+
+// ─── PropertyAmenity ────────────────────────────────────
+
+model PropertyAmenity {
+  id         String @id @default(uuid())
+  propertyId String
+  name       String
+  icon       String?
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, name])
+  @@map("property_amenities")
+}
+
+// ─── Favorite ───────────────────────────────────────────
+
+model Favorite {
+  id         String   @id @default(uuid())
+  userId     String
+  propertyId String
+  createdAt  DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, propertyId])
+  @@map("favorites")
+}
+
+// ─── Inquiry ────────────────────────────────────────────
+
+model Inquiry {
+  id         String   @id @default(uuid())
+  propertyId String
+  userId     String
+  message    String
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user     User     @relation("InquirySender", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId])
+  @@index([userId])
+  @@map("inquiries")
+}
+
+// ─── Conversation ───────────────────────────────────────
+
+model ConversationParticipant {
+  id               String    @id @default(uuid())
+  conversationId   String
+  participantOneId String
+  participantTwoId String
+  propertyId       String?
+  lastMessageAt    DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  participantOne User      @relation("ParticipantOne", fields: [participantOneId], references: [id], onDelete: Cascade)
+  participantTwo User      @relation("ParticipantTwo", fields: [participantTwoId], references: [id], onDelete: Cascade)
+  property       Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  messages       Message[]
+
+  @@unique([participantOneId, participantTwoId, propertyId])
+  @@index([participantOneId])
+  @@index([participantTwoId])
+  @@map("conversations")
+}
+
+// ─── Message ────────────────────────────────────────────
+
+model Message {
+  id             String        @id @default(uuid())
+  conversationId String
+  senderId       String
+  content        String
+  status         MessageStatus @default(SENT)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  conversation ConversationParticipant @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                    @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([senderId])
+  @@map("messages")
+}
+
+// ─── Review ─────────────────────────────────────────────
+
+model Review {
+  id         String   @id @default(uuid())
+  propertyId String
+  userId     String
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, userId])
+  @@map("reviews")
+}
+
+// ─── Notification ───────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  metadata  Json?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ─── SubscriptionPlan ───────────────────────────────────
+
+model SubscriptionPlan {
+  id            String               @id @default(uuid())
+  name          String               @unique
+  type          SubscriptionPlanType
+  price         Float
+  currency      String               @default("USD")
+  durationDays  Int
+  maxProperties Int
+  features      String[]
+  isActive      Boolean              @default(true)
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  subscriptions Subscription[]
+
+  @@map("subscription_plans")
+}
+
+// ─── Subscription ───────────────────────────────────────
+
+model Subscription {
+  id        String             @id @default(uuid())
+  userId    String
+  planId    String
+  status    SubscriptionStatus @default(PENDING)
+  startDate DateTime
+  endDate   DateTime
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @updatedAt
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     SubscriptionPlan @relation(fields: [planId], references: [id])
+  payments Payment[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+// ─── Payment ────────────────────────────────────────────
+
+model Payment {
+  id                String         @id @default(uuid())
+  userId            String
+  subscriptionId    String?
+  amount            Float
+  currency          String         @default("USD")
+  provider          PaymentProvider
+  providerReference String         @unique
+  status            PaymentStatus  @default(PENDING)
+  metadata          Json?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@map("payments")
+}
+
+// ─── AuditLog ───────────────────────────────────────────
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  userId     String
+  action     AuditAction
+  entityType String
+  entityId   String?
+  details    Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+// ─── ReportedListing ────────────────────────────────────
+
+model ReportedListing {
+  id           String       @id @default(uuid())
+  propertyId   String
+  reporterId   String
+  reason       String
+  description  String?
+  status       ReportStatus @default(PENDING)
+  resolvedById String?
+  resolvedAt   DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  reporter   User     @relation("Reporter", fields: [reporterId], references: [id], onDelete: Cascade)
+  resolvedBy User?    @relation("Resolver", fields: [resolvedById], references: [id])
+
+  @@index([propertyId])
+  @@index([status])
+  @@map("reported_listings")
+}
